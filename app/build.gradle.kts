@@ -46,6 +46,9 @@ dependencies {
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.11.0")
 
+    //Biometric
+    implementation("androidx.biometric:biometric:1.4.0-alpha02")
+
     // Retrofit + OkHttp
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")

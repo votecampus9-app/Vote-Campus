@@ -1,5 +1,6 @@
 package uk.ac.tees.mad.votecampus.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
@@ -43,6 +44,7 @@ class AuthViewModel : ViewModel() {
                 _authState.value = AuthState.Success
             } catch (e: Exception) {
                 _authState.value = AuthState.Error(e.message ?: "Registration failed")
+                Log.e("Registration error", e.localizedMessage)
             }
         }
     }
