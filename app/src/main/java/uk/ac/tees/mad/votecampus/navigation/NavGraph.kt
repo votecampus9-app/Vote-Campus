@@ -7,6 +7,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import uk.ac.tees.mad.votecampus.screens.AuthScreen
+import uk.ac.tees.mad.votecampus.screens.HomeScreen
 import uk.ac.tees.mad.votecampus.screens.SplashScreen
 
 @Composable
@@ -24,7 +25,7 @@ fun NavGraph(navController: NavHostController) {
         }
 
         composable(route = Screen.Home.route) {
-          //  HomeScreen(navController = navController)
+            HomeScreen(navController = navController)
         }
 
         composable(
