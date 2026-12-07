@@ -1,6 +1,5 @@
 package uk.ac.tees.mad.votecampus.viewmodel
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
@@ -21,35 +20,32 @@ class AuthViewModel : ViewModel() {
 
     private val auth = FirebaseAuth.getInstance()
 
-    private val _authState = MutableStateFlow<AuthState>(AuthState.Idle)
-    val authState: StateFlow<AuthState> = _authState.asStateFlow()
+    private val _state = MutableStateFlow<AuthState>(AuthState.Idle)
+    val state: StateFlow<AuthState> = _state.asStateFlow()
 
     fun signIn(email: String, password: String) {
         viewModelScope.launch {
-            _authState.value = AuthState.Loading
-            try {
+            _state.value = AuthState.Loading
+            _state.value = try {
                 auth.signInWithEmailAndPassword(email, password).await()
-                _authState.value = AuthState.Success
+                AuthState.Success
             } catch (e: Exception) {
-                _authState.value = AuthState.Error(e.message ?: "Sign in failed")
+                AuthState.Error(e.message ?: "Sign in failed")
             }
         }
     }
 
     fun register(email: String, password: String) {
         viewModelScope.launch {
-            _authState.value = AuthState.Loading
-            try {
+            _state.value = AuthState.Loading
+            _state.value = try {
                 auth.createUserWithEmailAndPassword(email, password).await()
-                _authState.value = AuthState.Success
+                AuthState.Success
             } catch (e: Exception) {
-                _authState.value = AuthState.Error(e.message ?: "Registration failed")
-                Log.e("Registration error", e.localizedMessage)
+                AuthState.Error(e.message ?: "Registration failed")
             }
         }
     }
 
-    fun resetState() {
-        _authState.value = AuthState.Idle
-    }
+    fun reset() { _state.value = AuthState.Idle }
 }

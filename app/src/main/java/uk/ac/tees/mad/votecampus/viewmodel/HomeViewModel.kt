@@ -13,82 +13,63 @@ import uk.ac.tees.mad.votecampus.data.model.Poll
 import uk.ac.tees.mad.votecampus.data.model.Vote
 import uk.ac.tees.mad.votecampus.data.repository.VoteRepository
 
-sealed class HomeUiState {
-    object Loading : HomeUiState()
-    data class Success(val polls: List<Poll>) : HomeUiState()
-    data class Error(val message: String) : HomeUiState()
+sealed class PollsState {
+    object Loading : PollsState()
+    data class Ready(val polls: List<Poll>) : PollsState()
+    data class Error(val message: String) : PollsState()
 }
 
-sealed class VoteSubmitState {
-    object Idle : VoteSubmitState()
-    object Loading : VoteSubmitState()
-    data class Success(val pollId: String) : VoteSubmitState()
-    data class Error(val message: String) : VoteSubmitState()
-    object AlreadyVoted : VoteSubmitState()
+sealed class CastState {
+    object Idle : CastState()
+    object Casting : CastState()
+    data class Done(val pollId: String) : CastState()
+    object Duplicate : CastState()
+    data class Failed(val message: String) : CastState()
 }
 
 class HomeViewModel : ViewModel() {
 
-    private val repository = VoteRepository()
+    private val repo = VoteRepository()
 
-    private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
-    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    private val _polls = MutableStateFlow<PollsState>(PollsState.Loading)
+    val polls: StateFlow<PollsState> = _polls.asStateFlow()
 
-    private val _voteSubmitState = MutableStateFlow<VoteSubmitState>(VoteSubmitState.Idle)
-    val voteSubmitState: StateFlow<VoteSubmitState> = _voteSubmitState.asStateFlow()
+    private val _castState = MutableStateFlow<CastState>(CastState.Idle)
+    val castState: StateFlow<CastState> = _castState.asStateFlow()
 
-    private val _votedPollIds = MutableStateFlow<Set<String>>(emptySet())
-    val votedPollIds: StateFlow<Set<String>> = _votedPollIds.asStateFlow()
+    private val _votedIds = MutableStateFlow<Set<String>>(emptySet())
+    val votedIds: StateFlow<Set<String>> = _votedIds.asStateFlow()
 
-    fun loadPolls() {
+    fun load(context: Context) {
         viewModelScope.launch {
-            repository.getActivePolls().collect { polls ->
-                _uiState.value = HomeUiState.Success(polls)
-            }
+            repo.getActivePolls().collect { _polls.value = PollsState.Ready(it) }
+        }
+        viewModelScope.launch {
+            VoteStatusCache(context).votedPollIds.collect { _votedIds.value = it }
         }
     }
 
-    fun loadVotedPolls(context: Context) {
+    fun castVote(context: Context, pollId: String, option: String) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         viewModelScope.launch {
-            VoteStatusCache(context).votedPollIds.collect { ids ->
-                _votedPollIds.value = ids
-            }
-        }
-    }
-
-    fun submitVote(context: Context, pollId: String, selectedOption: String) {
-        val userId = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        viewModelScope.launch {
-            _voteSubmitState.value = VoteSubmitState.Loading
+            _castState.value = CastState.Casting
             val cache = VoteStatusCache(context)
-            val alreadyVotedLocally = cache.hasVoted(pollId)
-            if (alreadyVotedLocally) {
-                _voteSubmitState.value = VoteSubmitState.AlreadyVoted
-                return@launch
-            }
-            val alreadyVotedRemote = repository.hasUserVoted(userId, pollId)
-            if (alreadyVotedRemote) {
+            if (cache.hasVoted(pollId) || repo.hasUserVoted(uid, pollId)) {
                 cache.markVoted(pollId)
-                _voteSubmitState.value = VoteSubmitState.AlreadyVoted
+                _castState.value = CastState.Duplicate
                 return@launch
             }
-            val vote = Vote(
-                userId = userId,
-                pollId = pollId,
-                selectedOption = selectedOption,
-                timestamp = System.currentTimeMillis()
+            val result = repo.submitVote(
+                Vote(uid, pollId, option, System.currentTimeMillis())
             )
-            val result = repository.submitVote(vote)
             if (result.isSuccess) {
                 cache.markVoted(pollId)
-                _voteSubmitState.value = VoteSubmitState.Success(pollId)
+                _castState.value = CastState.Done(pollId)
             } else {
-                _voteSubmitState.value = VoteSubmitState.Error(result.exceptionOrNull()?.message ?: "Vote failed")
+                _castState.value = CastState.Failed(result.exceptionOrNull()?.message ?: "Vote failed")
             }
         }
     }
 
-    fun resetVoteState() {
-        _voteSubmitState.value = VoteSubmitState.Idle
-    }
+    fun resetCast() { _castState.value = CastState.Idle }
 }

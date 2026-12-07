@@ -19,15 +19,3 @@ val Coral = Color(0xFFFF6B6B)
 val SlateText = Color(0xFF94A3B8)
 val WhiteText = Color(0xFFF1F5F9)
 val DimText = Color(0xFF475569)
-
-val VotePrimary = Violet
-val VoteSecondary = VioletLight
-val VoteAccent = MintDim
-val VoteBackground = Color(0xFFF8FAFC)
-val VoteSurface = Color(0xFFFFFFFF)
-val VoteError = Coral
-
-val VotePrimaryDark = VioletLight
-val VoteSecondaryDark = Violet
-val VoteBackgroundDark = Ink
-val VoteSurfaceDark = InkCard
