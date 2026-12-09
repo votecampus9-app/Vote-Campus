@@ -13,75 +13,86 @@ import uk.ac.tees.mad.votecampus.data.model.VoteCount
 class VoteRepository {
 
     private val db = Firebase.firestore
+    private val pollsCol = db.collection("polls")
+    private val votesCol = db.collection("votes")
 
     fun getActivePolls(): Flow<List<Poll>> = callbackFlow {
-        val listener = db.collection("polls")
+        val listener = pollsCol
             .whereEqualTo("active", true)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val polls = snapshot?.documents?.mapNotNull { doc ->
-                    doc.toObject(Poll::class.java)?.copy(id = doc.id)
-                } ?: emptyList()
-                trySend(polls)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.documents?.mapNotNull { d ->
+                    d.toObject(Poll::class.java)?.copy(id = d.id)
+                } ?: emptyList())
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun getAllPolls(): Flow<List<Poll>> = callbackFlow {
+        val listener = pollsCol
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.documents?.mapNotNull { d ->
+                    d.toObject(Poll::class.java)?.copy(id = d.id)
+                } ?: emptyList())
             }
         awaitClose { listener.remove() }
     }
 
     fun getPollResults(pollId: String): Flow<List<VoteCount>> = callbackFlow {
-        val listener = db.collection("votes")
+        val listener = votesCol
             .whereEqualTo("pollId", pollId)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val votes = snapshot?.documents?.mapNotNull { doc ->
-                    doc.toObject(Vote::class.java)
-                } ?: emptyList()
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                val votes = snap?.documents?.mapNotNull { d -> d.toObject(Vote::class.java) } ?: emptyList()
                 val total = votes.size.toFloat().coerceAtLeast(1f)
-                val results = votes.groupBy { it.selectedOption }
-                    .map { (option, list) ->
-                        VoteCount(
-                            option = option,
-                            count = list.size,
-                            percentage = (list.size / total) * 100f
-                        )
-                    }
-                    .sortedByDescending { it.count }
-                trySend(results)
+                trySend(
+                    votes.groupBy { it.selectedOption }
+                        .map { (opt, list) -> VoteCount(opt, list.size, (list.size / total) * 100f) }
+                        .sortedByDescending { it.count }
+                )
             }
         awaitClose { listener.remove() }
     }
 
-    suspend fun submitVote(vote: Vote): Result<Unit> {
-        return try {
-            val docId = "${vote.userId}_${vote.pollId}"
-            db.collection("votes").document(docId).set(vote).await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    suspend fun createPoll(poll: Poll): Result<String> = try {
+        val ref = pollsCol.add(poll.copy(createdAt = System.currentTimeMillis())).await()
+        Result.success(ref.id)
+    } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun hasUserVoted(userId: String, pollId: String): Boolean {
-        return try {
-            val docId = "${userId}_${pollId}"
-            val doc = db.collection("votes").document(docId).get().await()
-            doc.exists()
-        } catch (e: Exception) {
-            false
-        }
-    }
+    suspend fun updatePoll(poll: Poll): Result<Unit> = try {
+        pollsCol.document(poll.id).set(poll).await()
+        Result.success(Unit)
+    } catch (e: Exception) { Result.failure(e) }
 
-    suspend fun getPoll(pollId: String): Poll? {
-        return try {
-            val doc = db.collection("polls").document(pollId).get().await()
-            doc.toObject(Poll::class.java)?.copy(id = doc.id)
-        } catch (e: Exception) {
-            null
-        }
-    }
+    suspend fun togglePollActive(pollId: String, active: Boolean): Result<Unit> = try {
+        pollsCol.document(pollId).update("active", active).await()
+        Result.success(Unit)
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun deletePoll(pollId: String): Result<Unit> = try {
+        pollsCol.document(pollId).delete().await()
+        val votes = votesCol.whereEqualTo("pollId", pollId).get().await()
+        votes.documents.forEach { it.reference.delete() }
+        Result.success(Unit)
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun submitVote(vote: Vote): Result<Unit> = try {
+        votesCol.document("${vote.userId}_${vote.pollId}").set(vote).await()
+        Result.success(Unit)
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun hasUserVoted(userId: String, pollId: String): Boolean = try {
+        votesCol.document("${userId}_${pollId}").get().await().exists()
+    } catch (e: Exception) { false }
+
+    suspend fun getPoll(pollId: String): Poll? = try {
+        val d = pollsCol.document(pollId).get().await()
+        d.toObject(Poll::class.java)?.copy(id = d.id)
+    } catch (e: Exception) { null }
+
+    suspend fun getVoteCountForPoll(pollId: String): Int = try {
+        votesCol.whereEqualTo("pollId", pollId).get().await().size()
+    } catch (e: Exception) { 0 }
 }
