@@ -8,4 +8,5 @@ sealed class Screen(val route: String) {
         fun createRoute(pollId: String) = "results/$pollId"
     }
     object Settings : Screen("settings")
+    object ManagePolls : Screen("manage_polls")
 }
