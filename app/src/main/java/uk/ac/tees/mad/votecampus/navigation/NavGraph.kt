@@ -9,6 +9,7 @@ import androidx.navigation.navArgument
 import uk.ac.tees.mad.votecampus.screens.AuthScreen
 import uk.ac.tees.mad.votecampus.screens.HomeScreen
 import uk.ac.tees.mad.votecampus.screens.ManagePollsScreen
+import uk.ac.tees.mad.votecampus.screens.ResultsScreen
 import uk.ac.tees.mad.votecampus.screens.SettingsScreen
 import uk.ac.tees.mad.votecampus.screens.SplashScreen
 
@@ -32,10 +33,10 @@ fun NavGraph(navController: NavHostController) {
             route = Screen.Results.route,
             arguments = listOf(navArgument("pollId") { type = NavType.StringType })
         ) { entry ->
-//            ResultsScreen(
-//                navController = navController,
-//                pollId = entry.arguments?.getString("pollId") ?: ""
-//            )
+            ResultsScreen(
+                navController = navController,
+                pollId = entry.arguments?.getString("pollId") ?: ""
+            )
         }
 
         composable(Screen.Settings.route) {
