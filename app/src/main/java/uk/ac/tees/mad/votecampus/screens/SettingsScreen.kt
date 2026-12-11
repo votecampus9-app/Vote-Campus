@@ -1,6 +1,6 @@
 package uk.ac.tees.mad.votecampus.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,11 +35,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +61,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
-import uk.ac.tees.mad.votecampus.data.local.VoteStatusCache
 import uk.ac.tees.mad.votecampus.navigation.Screen
 import uk.ac.tees.mad.votecampus.ui.theme.Coral
 import uk.ac.tees.mad.votecampus.ui.theme.Ink
@@ -69,15 +77,30 @@ import uk.ac.tees.mad.votecampus.ui.theme.SlateText
 import uk.ac.tees.mad.votecampus.ui.theme.Violet
 import uk.ac.tees.mad.votecampus.ui.theme.VoteCampusTheme
 import uk.ac.tees.mad.votecampus.ui.theme.WhiteText
+import uk.ac.tees.mad.votecampus.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavController) {
+fun SettingsScreen(
+    navController: NavController,
+    vm: SettingsViewModel = viewModel()
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
+    val biometricEnabled by vm.biometricEnabled.collectAsState()
     var logoutDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
+
+    val deviceHasBiometric by remember {
+        derivedStateOf {
+            BiometricManager.from(context)
+                .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) !=
+                    BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+        }
+    }
+
+    LaunchedEffect(Unit) { vm.load(context) }
 
     if (logoutDialog) {
         AlertDialog(
@@ -95,9 +118,7 @@ fun SettingsScreen(navController: NavController) {
                     colors = ButtonDefaults.buttonColors(containerColor = Coral)
                 ) { Text("Sign Out", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { logoutDialog = false }) { Text("Cancel", color = SlateText) }
-            }
+            dismissButton = { TextButton(onClick = { logoutDialog = false }) { Text("Cancel", color = SlateText) } }
         )
     }
 
@@ -110,12 +131,10 @@ fun SettingsScreen(navController: NavController) {
             confirmButton = {
                 Button(onClick = {
                     clearDialog = false
-                    scope.launch { VoteStatusCache(context).clearAll(); snack.showSnackbar("Cache cleared") }
+                    vm.clearCache(context) { scope.launch { snack.showSnackbar("Cache cleared") } }
                 }) { Text("Clear", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { clearDialog = false }) { Text("Cancel", color = SlateText) }
-            }
+            dismissButton = { TextButton(onClick = { clearDialog = false }) { Text("Cancel", color = SlateText) } }
         )
     }
 
@@ -141,6 +160,9 @@ fun SettingsScreen(navController: NavController) {
     ) { pad ->
         SettingsContent(
             modifier = Modifier.padding(pad),
+            biometricEnabled = biometricEnabled,
+            deviceHasBiometric = deviceHasBiometric,
+            onBiometricToggle = { vm.setBiometric(context, it) },
             onLogout = { logoutDialog = true },
             onClear = { clearDialog = true },
             onManagePolls = { navController.navigate(Screen.ManagePolls.route) }
@@ -151,15 +173,20 @@ fun SettingsScreen(navController: NavController) {
 @Composable
 fun SettingsContent(
     modifier: Modifier = Modifier,
+    biometricEnabled: Boolean = true,
+    deviceHasBiometric: Boolean = true,
+    onBiometricToggle: (Boolean) -> Unit = {},
     onLogout: () -> Unit = {},
     onClear: () -> Unit = {},
     onManagePolls: () -> Unit = {}
 ) {
-    val user = FirebaseAuth.getInstance().currentUser
+    val user = remember { FirebaseAuth.getInstance().currentUser }
+    val userInitial = remember(user) { user?.email?.firstOrNull()?.uppercaseChar()?.toString() ?: "U" }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
         Box(
@@ -178,12 +205,7 @@ fun SettingsContent(
                         .background(Brush.linearGradient(listOf(Violet, Mint.copy(alpha = 0.5f)))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = (user?.email?.firstOrNull()?.uppercaseChar() ?: "U").toString(),
-                        color = WhiteText,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black
-                    )
+                    Text(userInitial, color = WhiteText, fontSize = 22.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
@@ -193,7 +215,7 @@ fun SettingsContent(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
@@ -208,9 +230,34 @@ fun SettingsContent(
 
         Spacer(Modifier.height(24.dp))
 
-        Text("ADMIN", color = SlateText, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        SectionLabel("SECURITY")
         Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(InkCard)
+                .border(1.dp, InkBorder, RoundedCornerShape(16.dp))
+        ) {
+            ToggleRow(
+                icon = Icons.Default.Fingerprint,
+                iconTint = if (biometricEnabled && deviceHasBiometric) Mint else SlateText,
+                title = "Biometric Lock",
+                subtitle = when {
+                    !deviceHasBiometric -> "Not available on this device"
+                    biometricEnabled -> "Fingerprint required to cast votes"
+                    else -> "Votes submit without fingerprint"
+                },
+                checked = biometricEnabled && deviceHasBiometric,
+                enabled = deviceHasBiometric,
+                onCheckedChange = onBiometricToggle
+            )
+        }
 
+        Spacer(Modifier.height(20.dp))
+
+        SectionLabel("ADMIN")
+        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,9 +276,8 @@ fun SettingsContent(
 
         Spacer(Modifier.height(20.dp))
 
-        Text("GENERAL", color = SlateText, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        SectionLabel("GENERAL")
         Spacer(Modifier.height(10.dp))
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -256,7 +302,7 @@ fun SettingsContent(
             )
         }
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(32.dp))
 
         Box(
             modifier = Modifier
@@ -275,7 +321,60 @@ fun SettingsContent(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = SlateText, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+fun ToggleRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = { onCheckedChange(!checked) })
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconTint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = if (enabled) WhiteText else SlateText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(text = subtitle, color = SlateText, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = if (enabled) onCheckedChange else null,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = WhiteText,
+                checkedTrackColor = Mint,
+                uncheckedThumbColor = SlateText,
+                uncheckedTrackColor = InkLight,
+                disabledUncheckedTrackColor = InkBorder,
+                disabledUncheckedThumbColor = InkBorder
+            )
+        )
     }
 }
 
@@ -315,5 +414,5 @@ fun SettingsRow(
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 fun SettingsScreenPreview() {
-    VoteCampusTheme { SettingsContent() }
+    VoteCampusTheme { SettingsContent(biometricEnabled = true, deviceHasBiometric = true) }
 }

@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
+import uk.ac.tees.mad.votecampus.data.local.VoteStatusCache
 import uk.ac.tees.mad.votecampus.data.model.Poll
 import uk.ac.tees.mad.votecampus.navigation.Screen
 import uk.ac.tees.mad.votecampus.ui.theme.Ink
@@ -67,7 +67,6 @@ import uk.ac.tees.mad.votecampus.ui.theme.InkBorder
 import uk.ac.tees.mad.votecampus.ui.theme.InkCard
 import uk.ac.tees.mad.votecampus.ui.theme.InkLight
 import uk.ac.tees.mad.votecampus.ui.theme.Mint
-import uk.ac.tees.mad.votecampus.ui.theme.MintDim
 import uk.ac.tees.mad.votecampus.ui.theme.SlateText
 import uk.ac.tees.mad.votecampus.ui.theme.Violet
 import uk.ac.tees.mad.votecampus.ui.theme.VoteCampusTheme
@@ -85,11 +84,16 @@ fun HomeScreen(
     vm: HomeViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val activity = context as FragmentActivity
     val pollsState by vm.polls.collectAsState()
     val castState by vm.castState.collectAsState()
     val votedIds by vm.votedIds.collectAsState()
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val biometricEnabled by remember {
+        VoteStatusCache(context).biometricEnabled
+    }.collectAsState(initial = true)
 
     LaunchedEffect(Unit) { vm.load(context) }
 
@@ -118,8 +122,18 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("VoteCampus", color = WhiteText, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                        Text("Active Polls", color = SlateText, fontSize = 12.sp, letterSpacing = 0.5.sp)
+                        Text(
+                            text = "VoteCampus",
+                            color = WhiteText,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 20.sp
+                        )
+                        Text(
+                            text = "Active Polls",
+                            color = SlateText,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.5.sp
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink),
@@ -139,8 +153,8 @@ fun HomeScreen(
             votedIds = votedIds,
             isCasting = castState is CastState.Casting,
             onCastVote = { pollId, option ->
-                val activity = context as? FragmentActivity
-                if (activity != null && BiometricHelper.canAuthenticate(activity)) {
+                val canUseBio = biometricEnabled && BiometricHelper.canAuthenticate(activity)
+                if (canUseBio) {
                     BiometricHelper.showPrompt(
                         activity = activity,
                         onSuccess = { vm.castVote(context, pollId, option) },
@@ -185,10 +199,19 @@ fun HomeContent(
                             .background(Violet.copy(alpha = 0.15f))
                             .padding(12.dp)
                     ) {
-                        Text(opt, color = Violet, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            text = opt,
+                            color = Violet,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("This cannot be changed after submission.", color = SlateText, fontSize = 12.sp)
+                    Text(
+                        text = "This cannot be changed after submission.",
+                        color = SlateText,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -206,34 +229,46 @@ fun HomeContent(
     }
 
     when (pollsState) {
-        is PollsState.Loading -> Box(modifier.fillMaxSize(), Alignment.Center) {
-            CircularProgressIndicator(color = Violet)
-        }
-        is PollsState.Error -> Box(modifier.fillMaxSize(), Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("✦", fontSize = 48.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(pollsState.message, color = SlateText)
+        is PollsState.Loading -> {
+            Box(modifier.fillMaxSize(), Alignment.Center) {
+                CircularProgressIndicator(color = Violet, strokeWidth = 2.dp)
             }
         }
+
+        is PollsState.Error -> {
+            Box(modifier.fillMaxSize(), Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text("◎", color = SlateText, fontSize = 48.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(pollsState.message, color = SlateText, fontSize = 14.sp)
+                }
+            }
+        }
+
         is PollsState.Ready -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                if (pollsState.polls.isEmpty()) {
-                    item {
-                        Box(Modifier.fillParentMaxSize(), Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("◎", color = SlateText, fontSize = 56.sp)
-                                Spacer(Modifier.height(16.dp))
-                                Text("No active polls", color = WhiteText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("Check back later", color = SlateText, fontSize = 14.sp)
-                            }
-                        }
+            if (pollsState.polls.isEmpty()) {
+                Box(modifier.fillMaxSize(), Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("◎", color = SlateText, fontSize = 56.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = "No active polls",
+                            color = WhiteText,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("Check back later", color = SlateText, fontSize = 14.sp)
                     }
-                } else {
+                }
+            } else {
+                LazyColumn(
+                    modifier = modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
                     items(pollsState.polls, key = { it.id }) { poll ->
                         PollCard(
                             poll = poll,
@@ -242,7 +277,9 @@ fun HomeContent(
                             isCasting = isCasting,
                             onSelect = { selections[poll.id] = it },
                             onVote = {
-                                selections[poll.id]?.let { opt -> pendingVote = Pair(poll.id, opt) }
+                                selections[poll.id]?.let { opt ->
+                                    pendingVote = Pair(poll.id, opt)
+                                }
                             },
                             onResults = { onViewResults(poll.id) }
                         )
@@ -268,59 +305,64 @@ fun PollCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(InkCard)
-            .border(1.dp, InkBorder, RoundedCornerShape(18.dp))
+            .border(
+                width = 1.dp,
+                color = if (hasVoted) Mint.copy(alpha = 0.2f) else InkBorder,
+                shape = RoundedCornerShape(18.dp)
+            )
     ) {
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(60.dp)
+                .height(52.dp)
                 .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
                 .background(if (hasVoted) Mint else Violet)
                 .align(Alignment.TopStart)
         )
 
-        Column(modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (hasVoted) Mint.copy(alpha = 0.15f) else Violet.copy(alpha = 0.15f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = if (hasVoted) "VOTED" else "LIVE",
-                                color = if (hasVoted) Mint else Violet,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "${poll.options.size} candidates",
-                            color = SlateText,
-                            fontSize = 11.sp
+        Column(
+            modifier = Modifier.padding(
+                start = 20.dp,
+                end = 16.dp,
+                top = 16.dp,
+                bottom = 16.dp
+            )
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (hasVoted) Mint.copy(alpha = 0.15f)
+                            else Violet.copy(alpha = 0.15f)
                         )
-                    }
-                    Spacer(Modifier.height(10.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
                     Text(
-                        text = poll.title,
-                        color = WhiteText,
+                        text = if (hasVoted) "VOTED" else "LIVE",
+                        color = if (hasVoted) Mint else Violet,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp
+                        letterSpacing = 1.sp
                     )
-                    if (poll.description.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(text = poll.description, color = SlateText, fontSize = 13.sp)
-                    }
                 }
+                Spacer(Modifier.width(8.dp))
+                Text("${poll.options.size} candidates", color = SlateText, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = poll.title,
+                color = WhiteText,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                lineHeight = 22.sp
+            )
+
+            if (poll.description.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(text = poll.description, color = SlateText, fontSize = 13.sp)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -340,15 +382,15 @@ fun PollCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 5.dp)
+                            .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 if (isSelected) Violet.copy(alpha = 0.15f) else InkLight
                             )
                             .border(
-                                1.dp,
-                                if (isSelected) Violet else InkBorder,
-                                RoundedCornerShape(12.dp)
+                                width = 1.dp,
+                                color = if (isSelected) Violet else InkBorder,
+                                shape = RoundedCornerShape(12.dp)
                             )
                             .clickable { onSelect(option) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -363,7 +405,7 @@ fun PollCard(
                         ) {
                             if (isSelected) {
                                 Icon(
-                                    Icons.Default.Check,
+                                    imageVector = Icons.Default.Check,
                                     contentDescription = null,
                                     tint = WhiteText,
                                     modifier = Modifier.size(12.dp)
@@ -390,13 +432,18 @@ fun PollCard(
                         .background(
                             if (selected != null && !isCasting)
                                 Brush.horizontalGradient(listOf(Violet, Mint.copy(alpha = 0.8f)))
-                            else Brush.horizontalGradient(listOf(InkLight, InkLight))
+                            else
+                                Brush.horizontalGradient(listOf(InkLight, InkLight))
                         )
                         .clickable(enabled = selected != null && !isCasting, onClick = onVote),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isCasting) {
-                        CircularProgressIndicator(color = Mint, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        CircularProgressIndicator(
+                            color = Mint,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
                     } else {
                         Text(
                             text = if (selected != null) "CAST VOTE →" else "SELECT A CANDIDATE",
@@ -421,7 +468,9 @@ fun PollCard(
                     Spacer(Modifier.width(10.dp))
                     Text("Vote submitted successfully", color = Mint, fontSize = 13.sp)
                 }
+
                 Spacer(Modifier.height(12.dp))
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -432,7 +481,7 @@ fun PollCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "VIEW RESULTS →",
+                        text = "VIEW RESULTS →",
                         color = Violet,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -445,8 +494,18 @@ fun PollCard(
 }
 
 private fun previewPolls() = listOf(
-    Poll("1", "Student Council President 2024", "Vote for your preferred candidate", listOf("Alex Turner", "Jordan Smith", "Casey Blake")),
-    Poll("2", "Best Campus Venue", "", listOf("North Atrium", "South Pavilion"))
+    Poll(
+        id = "1",
+        title = "Student Council President 2024",
+        description = "Vote for your preferred candidate",
+        options = listOf("Alex Turner", "Jordan Smith", "Casey Blake")
+    ),
+    Poll(
+        id = "2",
+        title = "Best Campus Venue",
+        description = "",
+        options = listOf("North Atrium", "South Pavilion")
+    )
 )
 
 @Preview(showBackground = true, showSystemUi = true)
